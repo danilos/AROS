@@ -30,6 +30,8 @@
  */
 
 #include <aros/symbolsets.h>
+#include <exec/memory.h>
+#include <proto/exec.h>
 #include <sys/param.h>
 #include <errno.h>
 #include <stdint.h>
@@ -184,7 +186,11 @@ static struct __random_state *get_random_state(void)
     if (PosixCIntBase->rs)
         return PosixCIntBase->rs;
 
-    if ((rs = allocatestate(TYPE_3)))
+    /* The implicit state belongs to this posixc base, not to the
+     * currently attached stdc program pool. Its close hook can run
+     * after that program pool has been destroyed. Do not change
+     * the malloc/free contract of the public allocatestate API. */
+    if ((rs = AllocVec(sizeof(*rs) + (size_t)breaks[TYPE_3], MEMF_ANY)))
     {
         init_random_state(rs);
 
@@ -192,14 +198,16 @@ static struct __random_state *get_random_state(void)
         return rs;
     }
 
+    errno = ENOMEM;
     return NULL;
 }
 
 static void free_random_state(struct PosixCIntBase *PosixCIntBase)
 {
     if (PosixCIntBase->rs) {
-        free(PosixCIntBase->rs);
+        struct __random_state *rs = PosixCIntBase->rs;
         PosixCIntBase->rs = NULL;
+        FreeVec(rs);
     }
 }
 
